@@ -3,6 +3,7 @@
 import express from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { upsertBrand, listBrands } from '../services/brands.js';
+import * as SiteStats from '../services/siteStats.js';
 
 const router = express.Router();
 
@@ -27,5 +28,8 @@ router.post('/brands', (req, res) => {
 });
 
 router.get('/brands', (req, res) => res.json(listBrands()));
+
+// Offer-page visits + claim clicks per brand per day (for the campaign controller dashboard).
+router.get('/stats', (req, res) => res.json(SiteStats.stats(Number(req.query.days) || 14)));
 
 export default router;

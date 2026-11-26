@@ -109,3 +109,17 @@ Email buttons link to the same domain as the From address. The same app serves a
 Env: `INTERNAL_API_KEY` (enables the internal API). Only add brands for long-lived sending
 domains: the same catalogue on many sender domains is still a snowshoe-spam risk, which is why
 every brand gets a distinct design, wording and order.
+
+### Visit and claim statistics (`backend/services/siteStats.js`)
+
+Plain-text campaign emails link straight to the brand site (no click-tracking token), so
+engagement is counted here, per brand domain and UTC day, in `site_events`:
+
+- **visit** — `POST /api/visit {path, ref}` beacon sent once per browser session by the SPA
+  (`frontend/src/main.js`); only real browsers run it, and bot user agents are ignored.
+  `from_email = 1` when there is no referrer (how a link opened from an email arrives).
+- **claim** — every `GET /go/:slug` (the "Claim offer" press), per offer.
+
+No personal data: `visitor` is a daily-rotating one-way hash of IP + user agent, used only for
+unique counts. `GET /api/internal/stats?days=N` (X-Internal-Key) returns per-brand per-day totals
+and per-offer claims; the campaign controller shows them on its Dashboard (`/api/offer-stats`).

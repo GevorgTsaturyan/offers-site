@@ -229,3 +229,27 @@ test('no crawler fallback text on brand hosts; styled fallback on primary', asyn
   const primary = renderShell(shell, headFor('/', { get: () => 'noradion.org' }));
   assert.match(primary, /<div id="app"><div class="ssr-fallback"><h1>/);
 });
+
+// ── Offer-page stats: visits + claim clicks per brand ────────────────────────
+test('visit beacon and claim clicks are counted per brand; bots ignored; internal stats', async () => {
+  const hit = (path, host, { method = 'GET', ua = 'Mozilla/5.0 (Windows NT 10.0) Chrome/120', body } = {}) => new Promise((resolve, reject) => {
+    const u = new URL(base + path);
+    const req = http.request({ hostname: u.hostname, port: u.port, path, method, headers: { Host: host, 'User-Agent': ua, ...(body ? { 'Content-Type': 'application/json' } : {}) } },
+      (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    req.on('error', reject); if (body) req.write(JSON.stringify(body)); req.end();
+  });
+  assert.equal(await hit('/api/visit', 'offers.ardovia.co', { method: 'POST', body: { path: '/', ref: '' } }), 204);
+  assert.equal(await hit('/api/visit', 'offers.ardovia.co', { method: 'POST', body: { path: '/', ref: 'google.com' } }), 204);
+  assert.equal(await hit('/api/visit', 'offers.ardovia.co', { method: 'POST', ua: 'Googlebot/2.1', body: { path: '/', ref: '' } }), 204); // ignored
+  const slug = db.prepare("SELECT slug FROM offers WHERE status='active' LIMIT 1").get().slug;
+  assert.equal(await hit(`/go/${slug}`, 'offers.ardovia.co'), 302);
+  assert.equal(await hit(`/go/${slug}`, 'offers.ardovia.co', { ua: 'curl/8.0' }), 302); // redirect works, not counted
+
+  process.env.INTERNAL_API_KEY = 'internal-test-key';
+  const r = await fetch(`${base}/api/internal/stats`, { headers: { 'X-Internal-Key': 'internal-test-key' } });
+  const st = await r.json();
+  const row = st.daily.find(d => d.brand === 'ardovia.co');
+  assert.equal(row.visits, 2); assert.equal(row.visits_from_email, 1); assert.equal(row.claims, 1);
+  assert.equal(st.offers.find(o => o.brand === 'ardovia.co').claims, 1);
+  assert.equal((await fetch(`${base}/api/internal/stats`)).status, 401);
+});

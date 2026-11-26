@@ -5,6 +5,7 @@ import * as Controller from '../services/controllerClient.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { siteFor } from '../services/brands.js';
 import { orderOffers } from '../services/themeGen.js';
+import * as SiteStats from '../services/siteStats.js';
 
 const router = express.Router();
 
@@ -50,9 +51,22 @@ router.get('/go/:slug', (req, res) => {
   const row = Offers.findBySlug(req.params.slug);
   if (!row) return res.redirect(302, '/');
   Offers.recordClick(row.id);
+  // Per-brand claim click (services/siteStats.js) — bots ignored, never blocks the redirect.
+  try { SiteStats.record(req, { brand: siteFor(req).brand?.domain, type: 'claim', path: req.path, offerId: row.id }); } catch (e) { console.error('[stats] claim:', e.message); }
   res.set('Cache-Control', 'no-store');
   res.set('X-Robots-Tag', 'noindex, nofollow');
   res.redirect(302, row.affiliate_url);
+});
+
+// Visit beacon from the SPA (real browsers only). `ref` = document.referrer host:
+// empty means the page was opened directly — typical for a link in an email.
+router.post('/api/visit', rateLimit({ windowMs: 60_000, max: 30 }), (req, res) => {
+  try {
+    const ref = String(req.body?.ref || '').toLowerCase();
+    const own = ref && ref === String(req.get('host') || '').toLowerCase().replace(/:\d+$/, '');
+    if (!own) SiteStats.record(req, { brand: siteFor(req).brand?.domain, type: 'visit', path: req.body?.path || '/', fromEmail: !ref });
+  } catch (e) { console.error('[stats] visit:', e.message); }
+  res.status(204).end();
 });
 
 const subscribeLimit = rateLimit({ windowMs: 15 * 60_000, max: 8 });
